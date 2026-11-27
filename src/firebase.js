@@ -1,8 +1,7 @@
 // Firebase 연결 (Auth + Firestore)
-// 설정 우선순위:
-//   1) .env.local 의 VITE_FIREBASE_* 값 (로컬 개발용)
-//   2) Firebase Hosting 이 자동 제공하는 /__/firebase/init.json (https://causchoolbaseball.web.app 배포 시)
-//   3) 둘 다 없으면 로컬(브라우저 저장) 모드
+// 웹 앱 설정값은 공개용 식별자(비밀 아님)이므로 코드에 포함한다.
+// 접근 제어는 Firestore 보안 규칙(firestore.rules)과 Authentication 이 담당한다.
+// .env.local 의 VITE_FIREBASE_* 값이 있으면 그것을 우선 사용한다(다른 프로젝트로 테스트할 때).
 import { initializeApp } from 'firebase/app';
 import {
   getAuth,
@@ -14,24 +13,27 @@ import {
 } from 'firebase/auth';
 import { getFirestore, doc, getDoc, setDoc, addDoc, collection, serverTimestamp } from 'firebase/firestore';
 
-const env = import.meta.env;
-let config = {
-  apiKey: env.VITE_FIREBASE_API_KEY,
-  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
-  projectId: env.VITE_FIREBASE_PROJECT_ID,
-  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-  appId: env.VITE_FIREBASE_APP_ID,
+const DEFAULT_CONFIG = {
+  apiKey: 'AIzaSyCMz9t62IiCqJmOGoIdBNLma2bdjxXsHjo',
+  authDomain: 'causchoolbasebal.firebaseapp.com',
+  projectId: 'causchoolbasebal',
+  storageBucket: 'causchoolbasebal.firebasestorage.app',
+  messagingSenderId: '1059988012373',
+  appId: '1:1059988012373:web:3b4744f264942c109603dc',
+  measurementId: 'G-ETRJN769KX',
 };
 
-if (!config.apiKey) {
-  try {
-    const res = await fetch('/__/firebase/init.json', { cache: 'no-store' });
-    if (res.ok && (res.headers.get('content-type') || '').includes('json')) config = await res.json();
-  } catch {
-    // 로컬 개발 서버 등 Firebase Hosting 이 아닌 환경
-  }
-}
+const env = import.meta.env;
+const config = env.VITE_FIREBASE_API_KEY
+  ? {
+      apiKey: env.VITE_FIREBASE_API_KEY,
+      authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
+      projectId: env.VITE_FIREBASE_PROJECT_ID,
+      storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET,
+      messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+      appId: env.VITE_FIREBASE_APP_ID,
+    }
+  : DEFAULT_CONFIG;
 
 export const firebaseEnabled = Boolean(config.apiKey && config.projectId);
 
