@@ -53,6 +53,7 @@ export class GameController {
     }
   }
   wait(sec, { skippable = true, fn } = {}) {
+    if (this.stopped) return new Promise(() => {});
     return new Promise((resolve) => this.waiters.push({ left: sec, resolve, skippable, fn }));
   }
   // duration 동안 매 프레임 fn(u: 0~1) 호출
@@ -104,7 +105,8 @@ export class GameController {
   toggleAuto(v = !this.auto) {
     this.auto = v;
     this.hud.setAuto(v);
-    this.input.click?.('auto');
+    // 투구 선택 대기 중이면 AI 에게 넘김 (타격 중에는 스윙으로 오인하지 않도록 제외)
+    if (v && this.input.selectType) this.input.click?.('auto');
   }
 
   // ---------- 모델 배치 ----------
@@ -610,7 +612,7 @@ export class GameController {
     el.removeEventListener('pointerdown', this.onDown);
     window.removeEventListener('keydown', this.onKey);
     window.removeEventListener('keyup', this.onKeyUp);
-    for (const w of this.waiters) w.resolve();
+    // 진행 중인 연출 Promise 는 resolve 하지 않고 버린다 (경기 루프가 그대로 멈춤)
     this.waiters = [];
   }
 }
