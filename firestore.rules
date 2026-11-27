@@ -1,0 +1,12 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 각 사용자는 자신의 문서(팀 설정)와 하위 경기 기록만 읽고 쓸 수 있다.
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+      match /games/{gameId} {
+        allow read, create: if request.auth != null && request.auth.uid == uid;
+      }
+    }
+  }
+}
