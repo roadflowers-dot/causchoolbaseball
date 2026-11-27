@@ -20,25 +20,40 @@ npm run dev
 
 Firebase 설정 없이도 실행됩니다(브라우저 localStorage 로 동작하는 **로컬 모드**).
 
-## Firebase 연결
+## Firebase 무료(Spark) 배포 — https://causchoolbaseball.web.app
 
-1. [Firebase 콘솔](https://console.firebase.google.com)에서 프로젝트 생성 → 웹 앱 추가
-2. **Authentication → 로그인 방법**에서 `이메일/비밀번호`, `익명` 활성화
-3. **Firestore Database** 생성
-4. `.env.example`을 `.env.local`로 복사하고 웹 앱 설정값 입력
-5. 보안 규칙 배포 및 호스팅:
+Hosting · Authentication · Firestore 모두 Spark(무료) 요금제 범위에서 동작합니다. 결제 수단 등록이 필요 없습니다.
+
+### 1. 콘솔에서 한 번만 설정
+
+1. [Firebase 콘솔](https://console.firebase.google.com)에서 프로젝트 ID **`causchoolbaseball`** 로 프로젝트 생성 (요금제: Spark)
+2. 프로젝트 설정 → 내 앱 → **웹 앱 추가** (Hosting 연결 체크 불필요)
+3. **Authentication → 시작하기 → 로그인 방법**: `이메일/비밀번호`, `익명` 사용 설정
+4. **Firestore Database → 데이터베이스 만들기** (프로덕션 모드, 위치 예: `asia-northeast3` 서울)
+
+`causchoolbaseball.web.app` 도메인은 Authentication 승인 도메인에 자동 포함됩니다.
+
+### 2. 터미널에서 배포
 
 ```bash
-npx firebase-tools login
+npm install -g firebase-tools
 ```
 
 ```bash
-npx firebase-tools use --add
+firebase login
 ```
 
 ```bash
-npm run build && npx firebase-tools deploy
+firebase deploy
 ```
+
+- `firebase deploy` 가 자동으로 `npm run build` 를 먼저 실행합니다(`predeploy`).
+- Hosting + Firestore 보안 규칙이 함께 배포됩니다. Firestore를 아직 만들지 않았다면 `firebase deploy --only hosting` 으로 먼저 올릴 수 있습니다.
+- 배포된 사이트는 Firebase Hosting 이 제공하는 `/__/firebase/init.json` 에서 설정을 자동으로 읽으므로 **`.env` 파일이 필요 없습니다.**
+
+### 로컬 개발에서 Firebase 쓰기 (선택)
+
+`.env.example` 을 `.env.local` 로 복사하고 웹 앱 설정값을 넣으면 `npm run dev` 에서도 실제 Firebase에 연결됩니다. 값이 없으면 브라우저 저장소를 쓰는 로컬 모드로 동작합니다.
 
 ### 데이터 구조
 
