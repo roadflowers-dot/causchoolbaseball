@@ -139,3 +139,31 @@ test('희생번트: 주자 진루, 타자 아웃, 타수 제외', () => {
   assert.ok(s.bases[1] && !s.bases[0]);
   assert.equal(s.stats[b.id].ab, 0);
 });
+
+test('투수 기록: 아웃/삼진/실점 집계', () => {
+  const s = createGameState(teams());
+  const p = s.pitcher.home;
+  for (let i = 0; i < 3; i++) applyPitch(s, P('called_strike'));
+  applyPitch(s, P('in_play', { type: 'hr' }));
+  applyPitch(s, P('in_play', { type: 'groundout', doublePlay: false }));
+  const ps = s.pstats[p.id];
+  assert.equal(ps.k, 1);
+  assert.equal(ps.outs, 2);
+  assert.equal(ps.r, 1);
+  assert.equal(ps.hr, 1);
+});
+
+test('경기 기록: 내 팀 타자/투수 기록 포함, 아웃카운트 = 이닝', async () => {
+  const { gameRecord } = await import('../src/game/record.js');
+  const e = new GameEngine({ ...teams(), userSide: 'home' });
+  while (!e.state.gameOver) { e.maybeAutoChangePitcher(); e.autoPitch(); }
+  const r = gameRecord(e.state, 'home');
+  assert.ok(['W', 'L', 'T'].includes(r.result));
+  assert.equal(r.myRuns, e.state.runs.home);
+  const outs = r.pitching.reduce((a, p) => a + p.outs, 0);
+  // 홈팀 투수 아웃 수 = 원정팀 공격 이닝 x 3 (끝내기 없음)
+  assert.equal(outs, e.state.lineScore.away.length * 3);
+  const ab = r.batting.reduce((a, b) => a + b.h, 0);
+  assert.equal(ab, e.state.hits.home);
+  JSON.stringify(r); // 직렬화 가능
+});

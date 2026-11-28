@@ -183,7 +183,7 @@ export class BaseballScene {
     if (snap) {
       this.camera.position.copy(pos);
       this.camTarget.copy(target);
-      this.camera.fov = fov;
+      this.baseFov = fov;
       this.camera.updateProjectionMatrix();
     }
   }
@@ -223,7 +223,10 @@ export class BaseballScene {
     const k = 1 - Math.exp(-g.speed * dt);
     this.camera.position.lerp(g.pos, k);
     this.camTarget.lerp(g.target, k);
-    this.camera.fov += (g.fov - this.camera.fov) * k;
+    this.baseFov = (this.baseFov ?? this.camera.fov) + (g.fov - (this.baseFov ?? this.camera.fov)) * k;
+    // 세로 화면(폰)에서는 좌우가 잘리지 않도록 화각을 넓힘
+    const aspect = this.camera.aspect;
+    this.camera.fov = Math.min(100, this.baseFov * (aspect < 1.4 ? Math.pow(1.4 / aspect, 0.7) : 1));
     this.camera.updateProjectionMatrix();
     if (this.shake > 0) {
       this.shake = Math.max(0, this.shake - dt * 2);

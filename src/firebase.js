@@ -11,7 +11,7 @@ import {
   signInAnonymously,
   signOut,
 } from 'firebase/auth';
-import { getFirestore, doc, getDoc, setDoc, addDoc, collection, serverTimestamp } from 'firebase/firestore';
+import { getFirestore, doc, getDoc, setDoc, addDoc, collection, serverTimestamp, getDocs, query, orderBy, limit } from 'firebase/firestore';
 
 const DEFAULT_CONFIG = {
   apiKey: 'AIzaSyCMz9t62IiCqJmOGoIdBNLma2bdjxXsHjo',
@@ -126,6 +126,18 @@ export async function saveGameResult(uid, result) {
     return;
   }
   await addDoc(collection(db, 'users', uid, 'games'), { ...result, playedAt: serverTimestamp() });
+}
+
+// 최근 경기 기록 (최신순)
+export async function loadGames(uid, n = 100) {
+  if (!firebaseEnabled) {
+    try { return JSON.parse(localStorage.getItem('cau-baseball:games:' + uid) || '[]').slice(0, n); } catch { return []; }
+  }
+  const snap = await getDocs(query(collection(db, 'users', uid, 'games'), orderBy('playedAt', 'desc'), limit(n)));
+  return snap.docs.map((d) => {
+    const g = d.data();
+    return { id: d.id, ...g, playedAt: g.playedAt?.toMillis?.() ?? g.playedAt ?? null };
+  });
 }
 
 export function authErrorMessage(e) {

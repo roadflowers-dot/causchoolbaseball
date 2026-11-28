@@ -65,10 +65,14 @@ async function showHome() {
       profile = pf;
       startGame(pf);
     },
+    onPractice: (pf, mode) => {
+      profile = pf;
+      startGame(pf, { practice: mode });
+    },
   });
 }
 
-function startGame(pf) {
+function startGame(pf, { practice = null } = {}) {
   clearScreen();
   ui.className = 'screen-game';
   const mine = teamFromProfile(pf.team);
@@ -83,7 +87,9 @@ function startGame(pf) {
   const hud = new Hud(ui, {
     onAuto: () => controller.toggleAuto(),
     onSkip: (v) => (controller.skip = v),
-    onExit: () => { if (confirm('경기를 종료하고 홈으로 돌아갈까요?')) showHome(); },
+    onExit: () => { if (practice || confirm('경기를 종료하고 홈으로 돌아갈까요?')) showHome(); },
+    onSound: () => controller.toggleSound(),
+    onVoice: () => controller.toggleVoice(),
     onBullpen: () => {
       const s = controller.engine.state;
       const side = controller.engine.userSide;
@@ -103,6 +109,7 @@ function startGame(pf) {
     userSide,
     hud,
     settings: { difficulty: pf.difficulty },
+    practice: practice ? { mode: practice, mine: resolveTeam(mine), opp: resolveTeam(opp) } : null,
     onFinish: async (result) => {
       hud.onFinalHome(() => showHome());
       try {

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { TEAM_PRESETS, POSITIONS, POS_KO, PITCH_TYPES, generateRoster } from '../data/teams.js';
 import { PlayerModel } from '../engine/player.js';
-import { saveProfile, logout, firebaseEnabled } from '../firebase.js';
+import { saveProfile, logout, firebaseEnabled, loadGames } from '../firebase.js';
 
 export function defaultProfile() {
   const preset = TEAM_PRESETS[0];
@@ -43,12 +43,14 @@ export function opponentTeam(id, avoidColor) {
 }
 
 export class HomeScreen {
-  constructor(root, { scene, user, profile, onStart }) {
+  constructor(root, { scene, user, profile, onStart, onPractice }) {
     this.root = root;
     this.scene = scene;
     this.user = user;
     this.profile = profile || defaultProfile();
     this.onStart = onStart;
+    this.onPractice = onPractice;
+    this.games = null; // 기록 탭에서 불러옴
     this.tab = 'team';
     this.selected = null;
     this.previewRoot = new THREE.Group();
@@ -130,7 +132,7 @@ export class HomeScreen {
   render() {
     const t = this.team;
     const pf = this.profile;
-    const tabs = [['team', '팀'], ['uniform', '유니폼'], ['lineup', '라인업'], ['pitchers', '투수진'], ['match', '경기 설정']];
+    const tabs = [['team', '팀'], ['uniform', '유니폼'], ['lineup', '라인업'], ['pitchers', '투수진'], ['match', '경기 설정'], ['records', '기록']];
     const err = this.validate();
     this.root.innerHTML = `
       <div class="home">
@@ -150,6 +152,8 @@ export class HomeScreen {
         <footer class="startbar">
           <div class="vs">${pf.side === 'home' ? `<b>${opponentTeam(pf.opponentId).name}</b> @ <b>${t.name}</b>` : `<b>${t.name}</b> @ <b>${opponentTeam(pf.opponentId).name}</b>`}</div>
           ${err ? `<div class="warn">${err}</div>` : ''}
+          <button class="secondary" data-practice="bat" ${err ? 'disabled' : ''}>타격 연습</button>
+          <button class="secondary" data-practice="pitch" ${err ? 'disabled' : ''}>투구 연습</button>
           <button class="primary big" data-a="start" ${err ? 'disabled' : ''}>경기 시작 ▶</button>
         </footer>
       </div>`;
@@ -216,6 +220,8 @@ export class HomeScreen {
             </div>`;
           })
           .join('') + `<p class="note">제구 · 구위. 선발을 제외한 투수는 불펜에서 대기합니다.</p>`;
+      case 'records':
+        return this.renderRecords();
       case 'match':
         return `
           <label class="field">상대 팀
@@ -237,6 +243,9 @@ export class HomeScreen {
     r.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { this.tab = b.dataset.tab; this.selected = null; this.render(); }));
     r.querySelector('[data-a=logout]').onclick = () => logout();
     r.querySelector('[data-a=start]').onclick = () => this.onStart(this.profile);
+    r.querySelectorAll('[data-practice]').forEach((b) => (b.onclick = () => this.onPractice?.(this.profile, b.dataset.practice)));
+    r.querySelector('[data-a=reload-records]')?.addEventListener('click', () => { this.games = null; this.render(); });
+    if (this.tab === 'records' && this.games === null) this.fetchGames();
 
     r.querySelectorAll('[data-preset]').forEach((b) => (b.onclick = () => this.change((pf) => {
       const id = b.dataset.preset;
@@ -310,6 +319,75 @@ export class HomeScreen {
     })));
   }
 
+  async fetchGames() {
+    this.games = 'loading';
+    try {
+      this.games = await loadGames(this.user.uid, 100);
+    } catch (e) {
+      this.games = { error: e.code || e.message };
+    }
+    if (this.tab === 'records') this.render();
+  }
+
+  renderRecords() {
+    const g = this.games;
+    if (g === null || g === 'loading') return '<p class="note">기록을 불러오는 중…</p>';
+    if (g.error) return `<p class="warn">기록을 불러오지 못했습니다: ${esc(g.error)}</p><button data-a="reload-records">다시 시도</button>`;
+    const mine = g.filter((x) => x.result); // 관전 경기·예전 형식 제외
+    if (!mine.length) return '<p class="note">아직 기록이 없습니다. 경기를 마치면 여기에 전적과 선수 기록이 쌓입니다.</p>';
+    const w = mine.filter((x) => x.result === 'W').length;
+    const l = mine.filter((x) => x.result === 'L').length;
+    const t = mine.length - w - l;
+    const pct = w + l ? (w / (w + l)).toFixed(3).replace(/^0/, '') : '-';
+    const rs = mine.reduce((a, x) => a + x.myRuns, 0), ra = mine.reduce((a, x) => a + x.oppRuns, 0);
+    let streak = '';
+    if (mine.length) {
+      const first = mine[0].result;
+      let n = 0;
+      for (const x of mine) { if (x.result !== first) break; n++; }
+      streak = `${n}${first === 'W' ? '연승' : first === 'L' ? '연패' : '무'}`;
+    }
+
+    // 선수별 누적 (현재 팀 기준)
+    const bat = {}, pit = {};
+    for (const x of mine) {
+      for (const b of x.batting || []) {
+        const a = (bat[b.id] ||= { name: b.name, pos: b.pos, g: 0, ab: 0, h: 0, hr: 0, rbi: 0, bb: 0, so: 0, r: 0 });
+        a.g++; for (const k of ['ab', 'h', 'hr', 'rbi', 'bb', 'so', 'r']) a[k] += b[k] || 0;
+      }
+      for (const p of x.pitching || []) {
+        const a = (pit[p.id] ||= { name: p.name, g: 0, outs: 0, h: 0, r: 0, bb: 0, k: 0, hr: 0 });
+        a.g++; for (const k of ['outs', 'h', 'r', 'bb', 'k', 'hr']) a[k] += p[k] || 0;
+      }
+    }
+    const avg = (h, ab) => (ab ? (h / ab).toFixed(3).replace(/^0/, '') : '-');
+    const ip = (o) => `${Math.floor(o / 3)}${o % 3 ? '.' + (o % 3) : ''}`;
+    const era = (r, o) => (o ? ((r * 27) / o).toFixed(2) : '-');
+    const batRows = Object.values(bat).sort((a, b) => b.ab - a.ab).slice(0, 12)
+      .map((a) => `<tr><td class="nm">${esc(a.name)}</td><td>${a.g}</td><td>${a.ab}</td><td>${a.h}</td><td><b>${avg(a.h, a.ab)}</b></td><td>${a.hr}</td><td>${a.rbi}</td><td>${a.bb}</td><td>${a.so}</td></tr>`).join('');
+    const pitRows = Object.values(pit).sort((a, b) => b.outs - a.outs)
+      .map((a) => `<tr><td class="nm">${esc(a.name)}</td><td>${a.g}</td><td>${ip(a.outs)}</td><td><b>${era(a.r, a.outs)}</b></td><td>${a.k}</td><td>${a.bb}</td><td>${a.h}</td><td>${a.hr}</td></tr>`).join('');
+    const recent = mine.slice(0, 10).map((x) => {
+      const d = x.playedAt ? new Date(x.playedAt) : null;
+      const date = d ? `${d.getMonth() + 1}/${d.getDate()}` : '';
+      return `<div class="rec-game r-${x.result}"><span class="res">${{ W: '승', L: '패', T: '무' }[x.result]}</span>
+        <span class="vs">${x.userSide === 'home' ? 'vs' : '@'} ${esc(x.opponent || '')}</span>
+        <span class="sc">${x.myRuns} : ${x.oppRuns}</span><span class="dt">${date}${x.innings > 9 ? ` · ${x.innings}회` : ''}</span></div>`;
+    }).join('');
+    return `
+      <div class="rec-summary">
+        <div><b>${w}승 ${l}패${t ? ` ${t}무` : ''}</b><small>승률 ${pct}</small></div>
+        <div><b>${streak}</b><small>최근 흐름</small></div>
+        <div><b>${(rs / mine.length).toFixed(1)} / ${(ra / mine.length).toFixed(1)}</b><small>경기당 득점/실점</small></div>
+      </div>
+      <h4>최근 경기</h4>${recent}
+      <h4>타자 기록 <small>— 최근 ${mine.length}경기 누적</small></h4>
+      <div class="rec-table"><table><thead><tr><th>선수</th><th>G</th><th>타수</th><th>안타</th><th>타율</th><th>홈런</th><th>타점</th><th>볼넷</th><th>삼진</th></tr></thead><tbody>${batRows || '<tr><td colspan="9">-</td></tr>'}</tbody></table></div>
+      <h4>투수 기록</h4>
+      <div class="rec-table"><table><thead><tr><th>선수</th><th>G</th><th>이닝</th><th>ERA</th><th>탈삼진</th><th>볼넷</th><th>피안타</th><th>피홈런</th></tr></thead><tbody>${pitRows || '<tr><td colspan="8">-</td></tr>'}</tbody></table></div>
+      <p class="note">ERA 는 투수가 마운드에 있을 때 내준 모든 실점 기준입니다. <button class="ghost" data-a="reload-records">새로고침</button></p>`;
+  }
+
   renderHead() {
     const t = this.team;
     const h = this.root.querySelector('.team-head');
@@ -324,4 +402,5 @@ export class HomeScreen {
   }
 }
 
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const stat = (v) => `<b class="st ${v >= 80 ? 'hi' : v < 55 ? 'lo' : ''}">${v}</b>`;

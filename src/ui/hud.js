@@ -11,7 +11,7 @@ export function cellCenter(r, c) {
 }
 
 export class Hud {
-  constructor(root, { onAuto, onBullpen, onExit, onSkip }) {
+  constructor(root, { onAuto, onBullpen, onExit, onSkip, onSound, onVoice }) {
     this.root = root;
     root.innerHTML = `
       <div class="scorebug">
@@ -44,8 +44,14 @@ export class Hud {
         <button data-a="auto" title="A">자동 진행</button>
         <button data-a="bullpen">투수 교체</button>
         <button data-a="skip" title="Enter">빨리감기 ⏩</button>
+        <button data-a="sound" title="효과음">🔊 효과음</button>
+        <button data-a="voice" title="중계 음성">🎙 중계</button>
         <button data-a="exit">나가기</button>
       </div>
+      <div class="hud-caption hidden"><span class="mic">🎤</span><p></p></div>
+      <div class="hud-replay hidden"><b>REPLAY</b><small>탭 또는 Enter 로 건너뛰기</small></div>
+      <div class="hud-practice hidden"></div>
+      <div class="rotate-hint">📱 가로 모드로 돌리면 더 크게 보입니다</div>
       <div class="hud-bullpen hidden"></div>
       <div class="hud-final hidden"></div>
     `;
@@ -53,6 +59,8 @@ export class Hud {
     root.querySelector('[data-a=auto]').onclick = () => onAuto();
     root.querySelector('[data-a=bullpen]').onclick = () => onBullpen();
     root.querySelector('[data-a=exit]').onclick = () => onExit();
+    root.querySelector('[data-a=sound]').onclick = () => onSound?.();
+    root.querySelector('[data-a=voice]').onclick = () => onVoice?.();
     const skip = root.querySelector('[data-a=skip]');
     skip.onpointerdown = () => onSkip(true);
     skip.onpointerup = skip.onpointerleave = () => onSkip(false);
@@ -219,6 +227,54 @@ export class Hud {
 
   setAuto(v) {
     this.$('[data-a=auto]').classList.toggle('on', v);
+  }
+
+  setAudioState({ sound, voice }) {
+    const sb = this.$('[data-a=sound]'), vb = this.$('[data-a=voice]');
+    sb.textContent = sound ? '🔊 효과음' : '🔇 효과음';
+    vb.textContent = voice ? '🎙 중계' : '🎙 중계 끔';
+    sb.classList.toggle('off', !sound);
+    vb.classList.toggle('off', !voice);
+  }
+
+  // 중계 자막
+  caption(text) {
+    const el = this.$('.hud-caption');
+    if (!text) return el.classList.add('hidden');
+    el.querySelector('p').textContent = text;
+    el.classList.remove('hidden');
+    clearTimeout(this._ct);
+    this._ct = setTimeout(() => el.classList.add('hidden'), 4200);
+  }
+
+  replayBadge(v) {
+    this.$('.hud-replay').classList.toggle('hidden', !v);
+  }
+
+  // ---------- 연습 모드 ----------
+  setPractice(on) {
+    this.root.classList.toggle('practice', on);
+  }
+
+  // settings: { mode, pitchType, course }, types: [[key, name]], stats: {...}, last: 결과 문자열 배열
+  practicePanel({ mode, settings, types, stats, last }, onChange) {
+    const el = this.$('.hud-practice');
+    const opt = (k, v, l) => `<option value="${v}" ${settings[k] === v ? 'selected' : ''}>${l}</option>`;
+    const statLine = mode === 'bat'
+      ? `스윙 ${stats.swings} · 컨택 ${stats.contacts} · 안타 ${stats.hits} · 홈런 ${stats.hr}<br>평균 타구속도 ${stats.contacts ? Math.round(stats.evSum / stats.contacts) : 0}km/h · 최장 비거리 ${stats.best}m`
+      : `투구 ${stats.pitches} · 스트라이크 ${stats.strikes} (${stats.pitches ? Math.round((stats.strikes / stats.pitches) * 100) : 0}%) · 헛스윙 ${stats.whiffs} · 피안타 ${stats.hits}`;
+    el.innerHTML = `
+      <div class="pp-head"><b>${mode === 'bat' ? '타격 연습' : '투구 연습'}</b>
+        <button data-pm="${mode === 'bat' ? 'pitch' : 'bat'}">${mode === 'bat' ? '투구 연습으로' : '타격 연습으로'}</button></div>
+      ${mode === 'bat' ? `<div class="pp-row">
+        <select data-k="pitchType">${opt('pitchType', 'random', '구종: 랜덤')}${types.map(([k, n]) => opt('pitchType', k, n)).join('')}</select>
+        <select data-k="course">${opt('course', 'random', '코스: 랜덤')}${opt('course', 'strike', '스트라이크만')}${opt('course', 'middle', '한가운데')}</select>
+      </div>` : ''}
+      <div class="pp-stats">${statLine}</div>
+      ${last ? `<div class="pp-last">${last}</div>` : ''}`;
+    el.querySelectorAll('select').forEach((sel) => (sel.onchange = () => onChange({ [sel.dataset.k]: sel.value })));
+    el.querySelector('[data-pm]').onclick = () => onChange({ mode: el.querySelector('[data-pm]').dataset.pm });
+    el.classList.remove('hidden');
   }
 
   showBullpen(list, onPick) {

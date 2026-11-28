@@ -20,6 +20,7 @@ export function createGameState({ away, home, extraInningRunner = true, maxInnin
     battingIndex: { away: 0, home: 0 },
     pitcher: { away: away.pitchers[0], home: home.pitchers[0] },
     pitchCount: {},
+    pstats: {}, // pitcherId -> { outs, h, r, bb, k, hr }
     stats: {}, // playerId -> { ab, h, hr, rbi, bb, so }
     gameOver: false,
     winner: null,
@@ -61,6 +62,7 @@ export function applyPitch(s, outcome) {
   if (s.gameOver) throw new Error('game is over');
   const pitcher = currentPitcher(s);
   s.pitchCount[pitcher.id] = (s.pitchCount[pitcher.id] || 0) + 1;
+  const outsBefore = s.outs;
 
   const res = {
     events: [],
@@ -106,6 +108,15 @@ export function applyPitch(s, outcome) {
   }
 
   res.basesAfter = s.bases.map((b) => b && { ...b });
+  // 투수 기록 (실점은 현재 투수 책임으로 단순화)
+  const ps = (s.pstats[pitcher.id] ||= { outs: 0, h: 0, r: 0, bb: 0, k: 0, hr: 0 });
+  ps.outs += Math.min(3, s.outs) - outsBefore;
+  ps.r += res.scored.length;
+  const br = res.batterResult;
+  if (['1B', '2B', '3B', 'HR'].includes(br)) ps.h++;
+  if (br === 'HR') ps.hr++;
+  if (br === 'BB' || br === 'HBP') ps.bb++;
+  if (br === 'K') ps.k++;
   s.log.push({ inning: s.inning, half: s.half, text: res.description });
   checkGameEnd(s, res);
   if (!s.gameOver && s.outs >= 3) endHalfInning(s, res);
