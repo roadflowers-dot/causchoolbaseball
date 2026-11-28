@@ -1,6 +1,6 @@
 // 경기 진행 컨트롤러: 엔진(규칙/물리) ↔ 3D 연출 ↔ HUD/입력 연결
 import * as THREE from 'three';
-import { GameEngine } from './engine.js';
+import { GameEngine, USER_OFFENSE } from './engine.js';
 import { currentBatter, currentPitcher, battingSide, fieldingSide } from './rules.js';
 import { FIELDERS, BASES, BASE_ORDER, pitchPosition, sampleAt, ZONE, isStrike, MOUND_DIST } from './physics.js';
 import { PlayerModel } from '../engine/player.js';
@@ -629,7 +629,8 @@ export class GameController {
     const seg = [];
     for (let i = 1; i < way.length; i++) { const l = way[i].distanceTo(way[i - 1]); seg.push(l); len += l; }
     len *= partial;
-    const v = (walk ? 3.5 : hr ? 6.5 : 7.6) * (0.85 + speed / 400);
+    const boost = this.engine.userBatting ? USER_OFFENSE.runBoost : 1;
+    const v = (walk ? 3.5 : hr ? 6.5 : 7.6) * (0.85 + speed / 400) * boost;
     model.play(walk ? 'run' : 'run', { speed: walk ? 0.6 : 1 });
     const dur = Math.max(0.3, len / v);
     return this.clip(dur, (u) => {

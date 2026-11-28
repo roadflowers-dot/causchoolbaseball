@@ -135,7 +135,8 @@ const RUN_SPEED = 7.2; // 야수 전력질주 m/s
 const REACT = 0.35;
 const THROW_SPEED = 33;
 
-export function resolveBattedBall(flight, { batterSpeed = 60, defense = {}, runners = [false, false, false], outs = 0, rng = Math.random, bunt = false }) {
+// extraError: 추가 포구/송구 실수 확률(0~1), runBoost: 주자 속도 배율 (난이도 보정용)
+export function resolveBattedBall(flight, { batterSpeed = 60, defense = {}, runners = [false, false, false], outs = 0, rng = Math.random, bunt = false, extraError = 0, runBoost = 1 }) {
   const { pts, firstBounce, hitFence } = flight;
   const spray = sprayOf(pts[Math.min(pts.length - 1, 30)].x, pts[Math.min(pts.length - 1, 30)].z);
   const landing = firstBounce || pts[pts.length - 1];
@@ -151,7 +152,7 @@ export function resolveBattedBall(flight, { batterSpeed = 60, defense = {}, runn
   }
 
   // 각 야수의 최초 도달 가능 시점
-  const runnerTime = 4.6 - (batterSpeed - 50) * 0.012; // 타자 주자 1루 도달 시간
+  const runnerTime = (4.6 - (batterSpeed - 50) * 0.012) / runBoost; // 타자 주자 1루 도달 시간
   let best = null;
   for (const [key, f] of Object.entries(FIELDERS)) {
     // 포수는 높은 뜬공 또는 홈 근처 번트 타구만 처리
@@ -184,7 +185,7 @@ export function resolveBattedBall(flight, { batterSpeed = 60, defense = {}, runn
   }
 
   if (airCatch) {
-    const errChance = 0.005 + (75 - best.def) * 0.0002;
+    const errChance = 0.005 + (75 - best.def) * 0.0002 + extraError;
     if (rng() < errChance) return { type: 'error', fielderKey: best.key, catchPoint: best };
     const dist = Math.hypot(best.x, best.z);
     const type = maxH < 7 ? 'lineout' : dist < 55 ? 'popout' : 'flyout';
@@ -195,7 +196,7 @@ export function resolveBattedBall(flight, { batterSpeed = 60, defense = {}, runn
     // 내야 땅볼 처리: 1루 송구 vs 타자 주자
     const throwD = Math.hypot(BASES.first.x - best.x, BASES.first.z - best.z);
     const throwT = best.t + 0.55 + throwD / THROW_SPEED;
-    const errChance = 0.012 + (75 - best.def) * 0.0003;
+    const errChance = 0.012 + (75 - best.def) * 0.0003 + extraError;
     if (rng() < errChance) return { type: 'error', fielderKey: best.key, catchPoint: best };
     if (throwT < runnerTime || best.key === '1B') {
       const dpWindow = best.t < 1.25 && ['SS', '2B', 'P', '3B', '1B'].includes(best.key);
@@ -227,7 +228,7 @@ export function resolveBattedBall(flight, { batterSpeed = 60, defense = {}, runn
   }
   const relayD = Math.hypot(retrieve.x - BASES.second.x, retrieve.z - BASES.second.z);
   const ballBack = retrieve.t + 0.6 + relayD / 30 + (relayD > 75 ? 0.6 : 0);
-  const perBase = 3.75 - (batterSpeed - 50) * 0.01;
+  const perBase = (3.75 - (batterSpeed - 50) * 0.01) / runBoost;
   const toSecond = runnerTime + perBase;
   const toThird = toSecond + perBase;
   let type = 'single';

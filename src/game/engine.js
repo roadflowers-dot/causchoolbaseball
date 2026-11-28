@@ -4,6 +4,9 @@ import { applyPitch, createGameState, currentBatter, currentPitcher, battingSide
 import { planPitch, isStrike, simulateFlight, resolveBattedBall, ZONE } from './physics.js';
 import { swingResult, aiSwing, aiPitchChoice, buntResult } from './batting.js';
 
+// 사용자 팀 공격 보정값
+export const USER_OFFENSE = { extraError: 0.1, runBoost: 1.15 };
+
 export class GameEngine {
   constructor({ away, home, userSide = 'home', rng = Math.random, options = {} }) {
     this.state = createGameState({ away, home, ...options });
@@ -82,6 +85,9 @@ export class GameEngine {
       outs: s.outs,
       rng: this.rng,
       bunt: !!sw.bunt,
+      // 내 팀 공격 보정: 상대 수비 포구 실수 +10%, 주자 속도 +15%
+      extraError: this.userBatting ? USER_OFFENSE.extraError : 0,
+      runBoost: this.userBatting ? USER_OFFENSE.runBoost : 1,
     });
     if (bb.type === 'foul') return { outcome: { type: 'foul', bunt: !!sw.bunt }, swing: sw, flight, batted: bb };
     return {
