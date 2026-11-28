@@ -2,7 +2,7 @@
 import { PITCH_TYPES } from '../data/teams.js';
 import { applyPitch, createGameState, currentBatter, currentPitcher, battingSide, fieldingSide, changePitcher } from './rules.js';
 import { planPitch, isStrike, simulateFlight, resolveBattedBall, ZONE } from './physics.js';
-import { swingResult, aiSwing, aiPitchChoice } from './batting.js';
+import { swingResult, aiSwing, aiPitchChoice, buntResult } from './batting.js';
 
 export class GameEngine {
   constructor({ away, home, userSide = 'home', rng = Math.random, options = {} }) {
@@ -51,7 +51,7 @@ export class GameEngine {
 
   aiSwing(pitch) {
     const s = this.state;
-    return aiSwing({ pitch, batter: currentBatter(s), count: { balls: s.balls, strikes: s.strikes }, rng: this.rng });
+    return aiSwing({ pitch, batter: currentBatter(s), count: { balls: s.balls, strikes: s.strikes }, situation: { outs: s.outs, bases: s.bases }, rng: this.rng });
   }
 
   // 투구 결과 판정 (아직 상태 변경 안 함)
@@ -66,8 +66,10 @@ export class GameEngine {
       return { outcome: { type: 'hbp' } };
     }
     if (!swing) return { outcome: { type: isStrike(x, y) ? 'called_strike' : 'ball' } };
-    const sw = swingResult({ pitch, swing, batter, pitcher, rng: this.rng });
-    if (!sw.contact) return { outcome: { type: 'swinging_strike' }, swing: sw };
+    const sw = swing.bunt
+      ? buntResult({ pitch, batter, rng: this.rng })
+      : swingResult({ pitch, swing, batter, pitcher, rng: this.rng });
+    if (!sw.contact) return { outcome: { type: 'swinging_strike', bunt: !!swing.bunt }, swing: sw };
     const flight = simulateFlight(sw.v0, sw.launch, sw.spray);
     const defense = {};
     const fteam = s.teams[fieldingSide(s)];
@@ -79,8 +81,9 @@ export class GameEngine {
       runners: s.bases.map(Boolean),
       outs: s.outs,
       rng: this.rng,
+      bunt: !!sw.bunt,
     });
-    if (bb.type === 'foul') return { outcome: { type: 'foul' }, swing: sw, flight, batted: bb };
+    if (bb.type === 'foul') return { outcome: { type: 'foul', bunt: !!sw.bunt }, swing: sw, flight, batted: bb };
     return {
       outcome: {
         type: 'in_play',

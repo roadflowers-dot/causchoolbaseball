@@ -35,7 +35,9 @@ const config = env.VITE_FIREBASE_API_KEY
     }
   : DEFAULT_CONFIG;
 
-export const firebaseEnabled = Boolean(config.apiKey && config.projectId);
+// ?offline 을 붙이면 Firebase 없이 브라우저 저장소로만 동작 (개발·테스트용)
+const forceOffline = typeof location !== 'undefined' && new URLSearchParams(location.search).has('offline');
+export const firebaseEnabled = !forceOffline && Boolean(config.apiKey && config.projectId);
 
 let auth = null;
 let db = null;

@@ -212,7 +212,7 @@ export class PlayerModel {
   }
 
   // 배트 손잡이 위치/방향(몸통 좌표) → 배트 피벗 + 양팔 IK
-  gripPose(key, wobble = 0) {
+  gripPose(key, wobble = 0, topHand = 0.12) {
     const J = this.joints;
     if (!J.bat) return;
     const g = _v1.set(key.g[0], key.g[1] + wobble, key.g[2]);
@@ -221,7 +221,7 @@ export class PlayerModel {
     J.bat.quaternion.setFromUnitVectors(UP, dir);
     // 아래 손(왼손)=손잡이 끝, 위 손(오른손)=그 위
     solveArm(J.shoulderL, J.elbowL, g.clone().addScaledVector(dir, 0.03), _pole.set(-0.6, -1, -0.3));
-    solveArm(J.shoulderR, J.elbowR, g.clone().addScaledVector(dir, 0.12), _pole.set(0.8, -1, -0.2));
+    solveArm(J.shoulderR, J.elbowR, g.clone().addScaledVector(dir, topHand), _pole.set(0.8, -1, -0.2));
   }
 
   update(dt) {
@@ -302,6 +302,21 @@ export class PlayerModel {
         J.torso.rotation.y = 0.25;
         J.neck.rotation.y = -1.1;
         this.gripPose(BAT_KEYS[0], w);
+        break;
+      }
+      case 'bunt': {
+        // 번트 자세: 투수 쪽으로 몸을 돌리고 배트를 몸 앞에 수평으로 (0.2초 동안 전환)
+        const e = ease(Math.min(1, a.t / 0.2));
+        J.hips.position.y = lerp(0.88, 0.78, e);
+        J.hipL.rotation.x = J.hipR.rotation.x = lerp(-0.25, -0.6, e);
+        J.hipL.rotation.z = -0.25; J.hipR.rotation.z = 0.25;
+        J.kneeL.rotation.x = J.kneeR.rotation.x = lerp(0.45, 0.95, e);
+        J.footL.rotation.x = J.footR.rotation.x = -0.35;
+        J.torso.rotation.x = lerp(0.22, 0.35, e);
+        J.torso.rotation.y = lerp(0.25, -1.15, e);
+        J.neck.rotation.y = lerp(-1.1, 0, e);
+        J.neck.rotation.x = -0.3;
+        this.gripPose(lerpKey(BAT_KEYS[0], BUNT_KEY, e), 0, lerp(0.12, 0.38, e));
         break;
       }
       case 'swing': {
@@ -419,6 +434,8 @@ const BAT_KEYS = [
   { g: [-0.12, 0.3, 0.36], d: [-0.35, 0.05, 0.95] }, // 팔로스루 1
   { g: [-0.2, 0.5, 0.12], d: [-0.6, 0.35, -0.7] }, // 팔로스루 2: 반대 어깨 뒤로 감김
 ];
+// 번트: 손잡이는 몸 앞 가슴 높이, 배트는 홈플레이트 쪽으로 수평
+const BUNT_KEY = { g: [-0.08, 0.36, 0.36], d: [1, 0.12, 0.2] };
 function lerpKey(a, b, t) {
   return { g: a.g.map((v, i) => lerp(v, b.g[i], t)), d: a.d.map((v, i) => lerp(v, b.d[i], t)) };
 }

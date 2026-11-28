@@ -15,12 +15,16 @@ const GIVEN = ['민준', '서준', '도윤', '예준', '시우', '하준', '주�
 export const POSITIONS = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'];
 export const POS_KO = { P: '투수', C: '포수', '1B': '1루수', '2B': '2루수', '3B': '3루수', SS: '유격수', LF: '좌익수', CF: '중견수', RF: '우익수', DH: '지명타자' };
 
+// speed: 포심 대비 구속 비율, breakX: 우투 기준 수평 변화(+는 우타자 몸쪽 방향), breakY: 수직 변화(-는 떨어짐)
 export const PITCH_TYPES = {
   FF: { name: '포심', speed: 1.0, breakX: 0.02, breakY: 0.05, color: '#ff5a5a' },
+  SI: { name: '투심', speed: 0.96, breakX: 0.16, breakY: -0.12, color: '#c58bff' },
+  CT: { name: '커터', speed: 0.95, breakX: -0.09, breakY: -0.02, color: '#ff9f43' },
   SL: { name: '슬라이더', speed: 0.9, breakX: -0.22, breakY: -0.08, color: '#ffd24a' },
-  CB: { name: '커브', speed: 0.82, breakX: -0.1, breakY: -0.32, color: '#5ab0ff' },
+  SW: { name: '스위퍼', speed: 0.87, breakX: -0.36, breakY: -0.04, color: '#f8e16c' },
+  CB: { name: '커브', speed: 0.8, breakX: -0.1, breakY: -0.34, color: '#5ab0ff' },
   CH: { name: '체인지업', speed: 0.86, breakX: 0.12, breakY: -0.18, color: '#6fe08b' },
-  SI: { name: '싱커', speed: 0.96, breakX: 0.16, breakY: -0.12, color: '#c58bff' },
+  FS: { name: '포크볼', speed: 0.87, breakX: 0.03, breakY: -0.36, color: '#2ee6c8' },
 };
 
 export const TEAM_PRESETS = [
@@ -86,7 +90,8 @@ export function generateRoster(teamId) {
   const hitters = [...POSITIONS, '1B', 'SS', 'CF', 'C'].map((p, i) => hitter(p, i));
   const keys = Object.keys(PITCH_TYPES);
   const pitchers = Array.from({ length: 6 }, (_, i) => {
-    const reps = ['FF', ...keys.slice(1).sort(() => rng() - 0.5).slice(0, 2 + Math.floor(rng() * 2))];
+    // 포심 + 변화구 3~5개 (숫자키 1~6 으로 선택)
+    const reps = ['FF', ...keys.slice(1).sort(() => rng() - 0.5).slice(0, 3 + Math.floor(rng() * 3))];
     return {
       id: `${teamId}-p${i}`,
       name: name(),

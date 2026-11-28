@@ -120,6 +120,7 @@ export class BaseballScene {
     this.timer = new THREE.Timer();
     this.timer.connect?.(document);
     this.updaters = new Set();
+    this.postCamera = new Set(); // 카메라 확정 후 호출 (DOM 오버레이 위치 맞추기)
     this.shake = 0;
 
     this._onResize = () => this.resize();
@@ -196,6 +197,17 @@ export class BaseballScene {
     return this.raycaster.ray.intersectPlane(this.zonePlane, p) ? { x: p.x, y: p.y } : null;
   }
 
+  // 월드 좌표 → 컨테이너 기준 화면 픽셀
+  project(x, y, z) {
+    const v = new THREE.Vector3(x, y, z).project(this.camera);
+    return { x: (v.x * 0.5 + 0.5) * this.container.clientWidth, y: (-v.y * 0.5 + 0.5) * this.container.clientHeight, behind: v.z > 1 };
+  }
+
+  onPostCamera(fn) {
+    this.postCamera.add(fn);
+    return () => this.postCamera.delete(fn);
+  }
+
   addUpdater(fn) {
     this.updaters.add(fn);
     return () => this.updaters.delete(fn);
@@ -219,6 +231,8 @@ export class BaseballScene {
       this.camera.position.y += (Math.random() - 0.5) * this.shake * 0.15;
     }
     this.camera.lookAt(this.camTarget);
+    this.camera.updateMatrixWorld();
+    for (const fn of this.postCamera) fn();
     // 공 그림자
     if (this.ball.visible) {
       this.ballShadow.visible = true;

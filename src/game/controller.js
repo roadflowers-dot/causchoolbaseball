@@ -5,13 +5,17 @@ import { currentBatter, currentPitcher, battingSide, fieldingSide } from './rule
 import { FIELDERS, BASES, BASE_ORDER, pitchPosition, sampleAt, ZONE, isStrike, MOUND_DIST } from './physics.js';
 import { PlayerModel } from '../engine/player.js';
 import { PITCH_TYPES } from '../data/teams.js';
+import { cellCenter } from '../ui/hud.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const UMPIRE_UNIFORM = { primary: '#1d2733', secondary: '#111111', pants: '#5a5f66', helmet: '#151515', jersey: '#1d2733', pinstripe: false };
 const DIFFICULTY = { easy: 2.1, normal: 1.6, hard: 1.15 }; // 투구 체감 속도 배율(클수록 느림)
 
 const CAM = {
-  batting: () => [V(0, 2.9, 5.4), V(0, 0.75, -14), 36],
+  // 공격: 포수 뒤 낮은 시점 (타자 어깨 너머로 투수를 봄)
+  batting: () => [V(0, 1.25, 3.4), V(0, 0.5, -18), 46],
+  // 수비: 투수 등 뒤에서 홈플레이트(타자)를 봄
+  pitching: (lefty) => [V(lefty ? -0.95 : 0.95, 2.45, -25.5), V(0, 0.95, 0), 14],
   broadcast: () => [V(1.6, 4.2, -30), V(0, 1.0, 0.5), 30],
   overview: () => [V(0, 32, 34), V(0, 0, -40), 55],
 };
@@ -33,7 +37,9 @@ export class GameController {
     scene.scene.add(this.playRoot);
     this.disposeUpdater = scene.addUpdater((dt) => this.tick(dt));
     this.bindInput();
+    this.disposeZoneHook = scene.onPostCamera(() => this.layoutZone());
     this.time = 0;
+    this.markCount = 0;
     this.timeScale = Number(new URLSearchParams(location.search).get('speed')) || 1; // 디버그용 배속
   }
 
@@ -85,14 +91,15 @@ export class GameController {
     this.onDown = (e) => {
       if (e.button !== 0) return;
       this.onMove(e);
-      this.input.click?.();
+      if (this.input.canvasSwing) this.input.click?.();
     };
     this.onKey = (e) => {
       if (e.repeat) return;
       if (e.code === 'Space') { e.preventDefault(); this.input.click?.(); }
       if (e.code === 'Enter') this.skip = true;
+      if (e.code === 'KeyB') this.input.bunt?.();
       const n = parseInt(e.key, 10);
-      if (n >= 1 && n <= 5) this.input.selectType?.(n - 1);
+      if (n >= 1 && n <= 9) this.input.selectType?.(n - 1);
       if (e.key === 'a' || e.key === 'A') this.toggleAuto();
     };
     this.onKeyUp = (e) => { if (e.code === 'Enter') this.skip = false; };
@@ -219,48 +226,84 @@ export class GameController {
     const s = this.engine.state;
     const E = this.engine;
     const sc = this.scene;
+    const hud = this.hud;
     const newPA = s.balls === 0 && s.strikes === 0;
     if (newPA) {
       const changed = E.maybeAutoChangePitcher();
       if (changed) {
         this.replacePitcherModel();
-        this.hud.flash(`투수 교체: ${changed.name}`, 'info');
+        hud.flash(`투수 교체: ${changed.name}`, 'info');
       }
       this.setupBatter();
       this.clearPitchMarks();
-      this.hud.update(s, E);
+      hud.zoneShow(null);
+      hud.update(s, E);
       sc.setCamera(...camArgs(CAM.broadcast(), 2.5));
       await this.wait(1.1);
     }
     this.resetFielders();
     this.models.batter?.play('stance');
-    sc.setCamera(...camArgs(CAM.batting(), 3.2));
-    sc.zone.visible = true;
-    this.hud.update(s, E);
+    sc.zone.visible = false;
+    hud.update(s, E);
 
     const userPitch = E.userPitching && !this.auto;
     const userBat = E.userBatting && !this.auto;
+    const batter = currentBatter(s);
+    const pitcher = currentPitcher(s);
+
+    // 시점: 내가 수비(투구)면 투수 뒤, 그 외에는 포수 뒤 타격 시점
+    this.view = userPitch ? 'pitch' : 'bat';
+    // 중계 화면처럼 컷 전환 (카메라가 경기장을 가로질러 날아가지 않게)
+    const cut = (args) => sc.setCamera(args[0], args[1], { fov: args[2], speed: 3.2, snap: true });
+    if (this.view === 'pitch') {
+      cut(CAM.pitching(pitcher.throws === 'L'));
+      this.setBehindPlateVisible(true);
+    } else {
+      cut(CAM.batting());
+      this.setBehindPlateVisible(false); // 카메라가 포수 위치에 있으므로 포수/심판 숨김
+    }
+    hud.zoneShow(this.view, { batter });
 
     // 1) 투구 선택
     let choice = null;
     if (userPitch) choice = await this.awaitPitchChoice();
-    else await this.wait(newPA ? 0.4 : 0.8);
+    else await this.wait(newPA ? 0.5 : 0.8);
     if (this.stopped) return;
     const pitch = E.planPitch(choice);
-    sc.target.visible = false;
+
+    // 타자 결정 (AI 는 투구 계획을 보고 스윙/번트 결정)
+    let aiSwing = null;
+    if (!userBat) aiSwing = E.aiSwing(pitch);
 
     // 2) 와인드업
     const pm = this.models.fielders.P;
     pm.play('pitch');
-    this.hud.hint(userBat ? '마우스로 조준 · 스페이스/클릭으로 스윙' : '');
     let swingPress = null;
+    let buntPress = false;
     if (userBat) {
       sc.aim.visible = true;
-      this.input.click = () => {
-        if (swingPress != null) return;
+      this.input.canvasSwing = true;
+      const doSwing = () => {
+        if (swingPress != null || buntPress) return;
         swingPress = { t: this.time, aim: { ...this.input.aim } };
         this.models.batter.play('swing');
+        hud.actionBar(null);
       };
+      const doBunt = () => {
+        if (swingPress != null || buntPress) return;
+        buntPress = true;
+        this.models.batter.play('bunt');
+        hud.actionBar(null);
+      };
+      this.input.click = doSwing;
+      this.input.bunt = doBunt;
+      hud.actionBar([
+        { label: '번트', sub: 'B', cls: 'bunt', onClick: doBunt },
+        { label: '스윙', sub: 'Space', cls: 'swing', onClick: doSwing },
+      ]);
+      hud.hint('마우스로 조준 원을 공 위치에 맞추고 타이밍에 스윙');
+    } else if (aiSwing?.bunt) {
+      this.wait(0.45, { skippable: false }).then(() => this.models.batter?.play('bunt'));
     }
     const scale = userBat ? DIFFICULTY[this.settings.difficulty] : 1.25;
     const aimUpd = sc.addUpdater(() => { if (sc.aim.visible) sc.aim.position.set(this.input.aim.x, this.input.aim.y, 0.03); });
@@ -269,45 +312,46 @@ export class GameController {
     // 3) 투구 비행
     const flightStart = this.time;
     const flightDur = pitch.time * scale;
-    let aiSwing = null;
-    if (!userBat) {
-      aiSwing = E.aiSwing(pitch);
-      if (aiSwing) {
-        const startAt = (pitch.time + aiSwing.dt - 0.15) * scale;
-        this.wait(Math.max(0, startAt), { skippable: false }).then(() => this.models.batter?.play('swing'));
-      }
+    if (aiSwing && !aiSwing.bunt) {
+      const startAt = (pitch.time + aiSwing.dt - 0.15) * scale;
+      this.wait(Math.max(0, startAt), { skippable: false }).then(() => this.models.batter?.play('swing'));
     }
     sc.ball.visible = true;
     sc.trail.clear();
-    this.hud.pitchInfo(null);
+    hud.pitchInfo(null);
     await this.clip(flightDur, (u) => {
       const p = pitchPosition(pitch, u);
       sc.ball.position.set(p.x, p.y, p.z);
       sc.ball.rotation.x -= 0.6;
     }, { skippable: false });
-    // 스윙 판정용
+
     let swing = aiSwing;
     if (userBat) {
       this.input.click = null;
+      this.input.bunt = null;
+      this.input.canvasSwing = false;
+      hud.actionBar(null);
       sc.aim.visible = false;
-      if (swingPress) {
+      if (buntPress) swing = { bunt: true };
+      else if (swingPress) {
         const pressT = (swingPress.t - flightStart) / scale;
         swing = { dt: pressT + 0.15 - pitch.time, aim: swingPress.aim };
       }
     }
     aimUpd();
-    this.hud.hint('');
+    hud.hint('');
 
     const judged = E.judge(pitch, swing);
     this.addPitchMark(pitch);
-    this.hud.pitchInfo(pitch, PITCH_TYPES[pitch.pitchType]);
-    if (userBat && swing) this.hud.timing(swing.dt);
+    hud.pitchInfo(pitch, PITCH_TYPES[pitch.pitchType]);
+    if (userBat && swing && !swing.bunt) hud.timing(swing.dt);
 
     const before = s.bases.map((b) => b && { ...b });
-    const batter = currentBatter(s);
     const result = E.apply(judged);
 
     if (judged.flight) {
+      hud.zoneShow(null);
+      this.setBehindPlateVisible(true);
       await this.animateBattedBall(judged, result, before, batter);
     } else {
       // 포수 미트로
@@ -315,32 +359,56 @@ export class GameController {
       const c = this.models.fielders.C;
       c.play('catcher', { catchT: true });
       await this.clip(0.12, (u) => sc.ball.position.set(end.x, end.y - u * 0.05, u * 1.0), { skippable: false });
-      if (judged.outcome.type === 'hbp') {
-        this.models.batter.play('run');
-      }
+      if (judged.outcome.type === 'hbp') this.models.batter.play('run');
       await this.wait(0.25);
       sc.ball.visible = false;
-      this.hud.flash(callText(judged.outcome.type, result), callKind(judged.outcome.type));
+      hud.flash(callText(judged.outcome, result), callKind(judged.outcome.type));
       if (result.paEnded && ['BB', 'HBP'].includes(result.batterResult)) {
+        hud.zoneShow(null);
+        this.setBehindPlateVisible(true);
         await this.animateRunners(before, result, batter, { walk: true });
       }
       await this.wait(result.paEnded ? 1.4 : 0.9);
     }
 
-    if (result.paEnded) this.hud.flash(result.description, resultKind(result));
-    this.hud.update(s, this.engine);
+    if (result.paEnded) hud.flash(result.description, resultKind(result));
+    hud.update(s, this.engine);
     sc.stadium.scoreboard.update(s);
     if (result.paEnded) await this.wait(1.2);
     sc.ball.visible = false;
-    if (s.gameOver) return;
+    if (s.gameOver) { hud.zoneShow(null); return; }
     if (result.inningOver) {
-      sc.zone.visible = false;
+      hud.zoneShow(null);
       const label = `${s.inning}회${s.half === 'top' ? '초' : '말'}`;
       const sub = `${s.teams.away.abbr} ${s.runs.away} : ${s.runs.home} ${s.teams.home.abbr}`;
       this.setupHalfInning();
       await this.banner(result.ghostRunner ? `${label} · 승부치기` : `공수교대 — ${label}`, 2.0, sub);
     } else if (result.paEnded) {
       this.placeRunners();
+    }
+  }
+
+  // 포수 시점 카메라일 때 포수·심판이 화면을 가리지 않도록
+  setBehindPlateVisible(v) {
+    const c = this.models.fielders.C;
+    if (c) c.group.visible = v;
+    if (this.models.umpire) this.models.umpire.group.visible = v;
+  }
+
+  // 9분할 존을 화면에 맞춤 (매 프레임, 카메라 갱신 직후)
+  layoutZone() {
+    if (!this.hud.zone?.mode) return;
+    const sc = this.scene;
+    if (this.view === 'bat') {
+      const a = sc.project(-ZONE.halfWidth, ZONE.top, 0);
+      const b = sc.project(ZONE.halfWidth, ZONE.bottom, 0);
+      this.hud.zoneLayout({ cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) });
+    } else {
+      // 투구 선택용: 실제 존 위치에 맞추되 누르기 쉽게 확대
+      const c = sc.project(0, (ZONE.top + ZONE.bottom) / 2, 0);
+      const h = Math.max(150, Math.min(250, sc.container.clientHeight * 0.3));
+      const w = h * ((2 * ZONE.halfWidth) / (ZONE.top - ZONE.bottom));
+      this.hud.zoneLayout({ cx: c.x, cy: c.y, w, h });
     }
   }
 
@@ -351,43 +419,47 @@ export class GameController {
     this.addFielder('P', currentPitcher(s), s.teams[fieldingSide(s)]);
   }
 
+  // 사용자 투구: 구종 버튼 + 9분할(볼 영역 포함) 코스 클릭 + 투구 버튼
   awaitPitchChoice() {
     const s = this.engine.state;
     const p = currentPitcher(s);
-    const sc = this.scene;
-    sc.target.visible = true;
-    let type = p.repertoire[0];
-    const upd = sc.addUpdater(() => sc.target.position.set(this.input.aim.x, this.input.aim.y, 0.03));
+    const hud = this.hud;
+    let type = this.lastType && p.repertoire.includes(this.lastType) ? this.lastType : p.repertoire[0];
+    let target = cellCenter(1, 1);
+    hud.zoneShow('pitch', { batter: currentBatter(s), onCell: (t) => (target = t) });
+    hud.zoneSelect(1, 1);
     return new Promise((resolve) => {
       const done = (auto) => {
-        this.hud.pitchPicker(null);
+        hud.actionBar(null);
+        hud.hint('');
         this.input.click = null;
         this.input.selectType = null;
-        upd();
-        resolve(auto === 'auto' ? null : { type, target: { ...this.input.aim } });
+        hud.zoneShow('pitch', { batter: currentBatter(s) }); // 선택 해제, 클릭 비활성
+        this.lastType = type;
+        resolve(auto === 'auto' ? null : { type, target: { ...target } });
       };
-      this.hud.pitchPicker(p, type, (t) => { type = t; this.hud.pitchPicker(p, type, null, true); });
-      this.input.selectType = (i) => {
-        if (p.repertoire[i]) { type = p.repertoire[i]; this.hud.pitchPicker(p, type, null, true); }
-      };
+      const render = () =>
+        hud.actionBar([
+          ...p.repertoire.map((k, i) => ({
+            label: PITCH_TYPES[k].name, sub: String(i + 1), dot: PITCH_TYPES[k].color, sel: k === type,
+            onClick: () => { type = k; render(); },
+          })),
+          { label: '투구 ▶', sub: 'Space', cls: 'go', onClick: () => done() },
+        ]);
+      render();
+      this.input.selectType = (i) => { if (p.repertoire[i]) { type = p.repertoire[i]; render(); } };
       this.input.click = done;
-      this.hud.hint('구종 선택(1~5) · 마우스로 코스 지정 · 클릭/스페이스로 투구');
+      hud.hint('구종 선택 → 코스(9분할, 바깥 칸은 유인구) 클릭 → 투구');
     });
   }
 
   addPitchMark(pitch) {
-    const info = PITCH_TYPES[pitch.pitchType];
-    const m = new THREE.Mesh(
-      new THREE.CircleGeometry(0.04, 20),
-      new THREE.MeshBasicMaterial({ color: info.color, transparent: true, opacity: 0.9, depthTest: false })
-    );
-    m.renderOrder = 12;
-    m.position.set(pitch.final.x, pitch.final.y, 0.04);
-    this.scene.pitchMarks.add(m);
+    this.markCount++;
+    this.hud.zoneMark(pitch.final.x, pitch.final.y, PITCH_TYPES[pitch.pitchType].color, this.markCount);
   }
   clearPitchMarks() {
-    const g = this.scene.pitchMarks;
-    while (g.children.length) g.remove(g.children[0]);
+    this.markCount = 0;
+    this.hud.zoneClearMarks();
   }
 
   // ---------- 타구 연출 ----------
@@ -398,7 +470,6 @@ export class GameController {
     const total = pts[pts.length - 1].t;
     const type = batted.type;
     sc.zone.visible = false;
-    this.clearPitchMarks();
     sc.shake = Math.min(1, judged.swing.v0 / 45) * 0.6;
 
     const isFoul = judged.outcome.type === 'foul';
@@ -453,7 +524,7 @@ export class GameController {
     });
 
     if (isFoul) {
-      this.hud.flash(type === 'foulout' ? '파울 플라이 아웃' : '파울', 'neutral');
+      this.hud.flash(judged.outcome.bunt ? (result.paEnded ? result.description : '번트 파울') : '파울', 'neutral');
       await this.wait(0.8);
       sc.ball.visible = false;
       this.models.batter.play('stance');
@@ -600,6 +671,9 @@ export class GameController {
   dispose() {
     this.stopped = true;
     this.disposeUpdater();
+    this.disposeZoneHook();
+    this.hud.zoneShow(null);
+    this.hud.actionBar(null);
     this.clearModels();
     this.scene.scene.remove(this.playRoot);
     this.scene.zone.visible = false;
@@ -621,9 +695,11 @@ function camArgs([pos, target, fov], speed) {
   return [pos, target, { fov, speed }];
 }
 
-function callText(type, result) {
+function callText(outcome, result) {
   if (result.paEnded) return result.description;
-  return { ball: '볼', called_strike: '스트라이크!', swinging_strike: '헛스윙!', foul: '파울', hbp: '몸에 맞는 공' }[type] || type;
+  const t = outcome.type;
+  if (t === 'swinging_strike' && outcome.bunt) return '번트 헛스윙';
+  return { ball: '볼', called_strike: '스트라이크!', swinging_strike: '헛스윙!', foul: '파울', hbp: '몸에 맞는 공' }[t] || t;
 }
 function callKind(type) {
   return { ball: 'neutral', called_strike: 'strike', swinging_strike: 'strike', foul: 'neutral', hbp: 'neutral' }[type];

@@ -1,7 +1,14 @@
 // 경기 중 HUD (DOM 오버레이)
 import { currentBatter, currentPitcher, battingSide, fieldingSide } from '../game/rules.js';
 import { PITCH_TYPES, POS_KO } from '../data/teams.js';
-import { TIMING_WINDOW } from '../game/batting.js';
+import { TIMING_WINDOW, hotZones } from '../game/batting.js';
+import { ZONE } from '../game/physics.js';
+
+// 9분할 셀(행 r, 열 c; 테두리는 -1 또는 3) 중심의 존 좌표
+export function cellCenter(r, c) {
+  const cw = (2 * ZONE.halfWidth) / 3, ch = (ZONE.top - ZONE.bottom) / 3;
+  return { x: -ZONE.halfWidth + (c + 0.5) * cw, y: ZONE.top - (r + 0.5) * ch };
+}
 
 export class Hud {
   constructor(root, { onAuto, onBullpen, onExit, onSkip }) {
@@ -30,7 +37,8 @@ export class Hud {
         <div class="mu mu-pitcher"></div>
       </div>
       <div class="hud-hint"></div>
-      <div class="hud-picker"></div>
+      <div class="zone-grid hidden"><div class="zg-cells"></div><div class="zg-marks"></div></div>
+      <div class="action-bar hidden"></div>
       <div class="hud-timing"></div>
       <div class="hud-buttons">
         <button data-a="auto" title="A">자동 진행</button>
@@ -120,18 +128,93 @@ export class Hud {
     this._tt = setTimeout(() => el.classList.remove('show'), 1600);
   }
 
-  pitchPicker(p, selected, onPick, refresh = false) {
-    const el = this.$('.hud-picker');
-    if (!p) { el.classList.remove('show'); el.innerHTML = ''; return; }
-    if (!refresh) this._onPick = onPick;
-    el.innerHTML = p.repertoire
-      .map((k, i) => {
-        const t = PITCH_TYPES[k];
-        return `<button data-k="${k}" class="${k === selected ? 'sel' : ''}"><kbd>${i + 1}</kbd><span class="pc" style="background:${t.color}"></span>${t.name}</button>`;
+  // ---------- 스트라이크존 9분할 오버레이 ----------
+  // mode: 'bat'(3x3, 실제 투영 위치) | 'pitch'(3x3 + 볼 영역 테두리, 클릭으로 코스 선택) | null
+  zoneShow(mode, { batter = null, onCell = null } = {}) {
+    const el = this.$('.zone-grid');
+    this.zone = mode ? { mode, ring: mode === 'pitch' ? 1 : 0, marks: this.zone?.marks || [], onCell, selected: null } : null;
+    if (!mode) { el.classList.add('hidden'); return; }
+    const hot = batter ? hotZones(batter) : null;
+    const n = 3 + this.zone.ring * 2;
+    const cells = [];
+    for (let r = -this.zone.ring; r < 3 + this.zone.ring; r++)
+      for (let c = -this.zone.ring; c < 3 + this.zone.ring; c++) {
+        const inner = r >= 0 && r < 3 && c >= 0 && c < 3;
+        const v = inner && hot ? hot[r * 3 + c] : 0;
+        const bg = inner
+          ? v >= 0 ? `rgba(235,64,52,${0.12 + v * 0.42})` : `rgba(52,120,235,${0.12 - v * 0.42})`
+          : 'rgba(255,255,255,0.04)';
+        cells.push(`<i class="${inner ? 'in' : 'out'}" data-r="${r}" data-c="${c}" style="background:${bg}"></i>`);
+      }
+    const cellsEl = el.querySelector('.zg-cells');
+    cellsEl.style.gridTemplateColumns = `repeat(${n}, 1fr)`;
+    cellsEl.innerHTML = cells.join('');
+    el.classList.toggle('pick', mode === 'pitch');
+    el.classList.remove('hidden');
+    if (onCell) {
+      cellsEl.querySelectorAll('i').forEach((cell) => (cell.onpointerdown = (e) => {
+        e.stopPropagation();
+        const r = +cell.dataset.r, c = +cell.dataset.c;
+        this.zoneSelect(r, c);
+        onCell(cellCenter(r, c));
+      }));
+    }
+    this.renderMarks();
+  }
+
+  zoneSelect(r, c) {
+    if (!this.zone) return;
+    this.zone.selected = { r, c };
+    this.$('.zone-grid').querySelectorAll('.zg-cells i').forEach((i) => i.classList.toggle('sel', +i.dataset.r === r && +i.dataset.c === c));
+  }
+
+  // rect: 스트라이크존(3x3 부분)의 화면 픽셀 영역 {cx, cy, w, h}
+  zoneLayout(rect) {
+    if (!this.zone) return;
+    const el = this.$('.zone-grid');
+    const k = (3 + this.zone.ring * 2) / 3;
+    const W = rect.w * k, H = rect.h * k;
+    el.style.transform = `translate(${rect.cx - W / 2}px, ${rect.cy - H / 2}px)`;
+    el.style.width = W + 'px';
+    el.style.height = H + 'px';
+  }
+
+  zoneMark(x, y, color, label) {
+    if (!this.zone) this.zone = { marks: [] };
+    this.zone.marks.push({ x, y, color, label });
+    this.renderMarks();
+  }
+
+  zoneClearMarks() {
+    if (this.zone) this.zone.marks = [];
+    this.renderMarks();
+  }
+
+  renderMarks() {
+    const box = this.$('.zg-marks');
+    const z = this.zone;
+    if (!z) { box.innerHTML = ''; return; }
+    const span = 3 + z.ring * 2;
+    box.innerHTML = z.marks
+      .map((m) => {
+        const u = ((m.x + ZONE.halfWidth) / (2 * ZONE.halfWidth)) * 3 + z.ring;
+        const v = ((ZONE.top - m.y) / (ZONE.top - ZONE.bottom)) * 3 + z.ring;
+        if (u < -0.3 || v < -0.3 || u > span + 0.3 || v > span + 0.3) return '';
+        return `<b style="left:${(u / span) * 100}%;top:${(v / span) * 100}%;background:${m.color}">${m.label ?? ''}</b>`;
       })
       .join('');
-    el.querySelectorAll('button').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); this._onPick?.(b.dataset.k); }));
-    el.classList.add('show');
+  }
+
+  // ---------- 하단 액션 버튼 ----------
+  // items: [{ label, sub, cls, sel, onClick }]
+  actionBar(items) {
+    const el = this.$('.action-bar');
+    if (!items) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+    el.innerHTML = items
+      .map((it, i) => `<button data-i="${i}" class="${it.cls || ''} ${it.sel ? 'sel' : ''}">${it.dot ? `<span class="pc" style="background:${it.dot}"></span>` : ''}<span class="lb">${it.label}</span>${it.sub ? `<kbd>${it.sub}</kbd>` : ''}</button>`)
+      .join('');
+    el.querySelectorAll('button').forEach((b) => (b.onpointerdown = (e) => { e.stopPropagation(); e.preventDefault(); items[+b.dataset.i].onClick?.(); }));
+    el.classList.remove('hidden');
   }
 
   setAuto(v) {

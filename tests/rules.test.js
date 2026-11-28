@@ -118,3 +118,24 @@ test('AI 시뮬레이션 200경기: 정상 종료 + 현실적 득점', () => {
   console.log(stat);
   assert.ok(stat.runsPerTeam > 1.5 && stat.runsPerTeam < 9, 'runs ' + stat.runsPerTeam);
 });
+
+test('2스트라이크 이후 번트 파울은 삼진', () => {
+  const s = createGameState(teams());
+  applyPitch(s, { type: 'foul', bunt: true });
+  applyPitch(s, { type: 'foul', bunt: true });
+  assert.equal(s.strikes, 2);
+  const r = applyPitch(s, { type: 'foul', bunt: true });
+  assert.equal(s.outs, 1);
+  assert.equal(r.batterResult, 'K');
+});
+
+test('희생번트: 주자 진루, 타자 아웃, 타수 제외', () => {
+  const s = createGameState(teams());
+  applyPitch(s, P('hbp'));
+  const b = currentBatter(s);
+  const r = applyPitch(s, P('in_play', { type: 'groundout', bunt: true }));
+  assert.equal(r.batterResult, 'SAC');
+  assert.equal(s.outs, 1);
+  assert.ok(s.bases[1] && !s.bases[0]);
+  assert.equal(s.stats[b.id].ab, 0);
+});

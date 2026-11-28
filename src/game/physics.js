@@ -135,7 +135,7 @@ const RUN_SPEED = 7.2; // 야수 전력질주 m/s
 const REACT = 0.35;
 const THROW_SPEED = 33;
 
-export function resolveBattedBall(flight, { batterSpeed = 60, defense = {}, runners = [false, false, false], outs = 0, rng = Math.random }) {
+export function resolveBattedBall(flight, { batterSpeed = 60, defense = {}, runners = [false, false, false], outs = 0, rng = Math.random, bunt = false }) {
   const { pts, firstBounce, hitFence } = flight;
   const spray = sprayOf(pts[Math.min(pts.length - 1, 30)].x, pts[Math.min(pts.length - 1, 30)].z);
   const landing = firstBounce || pts[pts.length - 1];
@@ -154,7 +154,8 @@ export function resolveBattedBall(flight, { batterSpeed = 60, defense = {}, runn
   const runnerTime = 4.6 - (batterSpeed - 50) * 0.012; // 타자 주자 1루 도달 시간
   let best = null;
   for (const [key, f] of Object.entries(FIELDERS)) {
-    if (key === 'C' && maxH < 8) continue;
+    // 포수는 높은 뜬공 또는 홈 근처 번트 타구만 처리
+    if (key === 'C' && maxH < 8 && !bunt) continue;
     const def = defense[key] ?? 65;
     const outfield = ['LF', 'CF', 'RF'].includes(key);
     const speed = (outfield ? 6.7 : RUN_SPEED) * (0.9 + def / 500);
@@ -202,8 +203,9 @@ export function resolveBattedBall(flight, { batterSpeed = 60, defense = {}, runn
         type: 'groundout',
         fielderKey: best.key,
         catchPoint: best,
-        doublePlay: runners[0] && outs < 2 && dpWindow && rng() < 0.7,
-        forceLead: runners[0] && outs < 2 && rng() < 0.3,
+        doublePlay: !bunt && runners[0] && outs < 2 && dpWindow && rng() < 0.7,
+        forceLead: runners[0] && outs < 2 && rng() < (bunt ? 0.2 : 0.3),
+        bunt,
       };
     }
     return { type: 'single', fielderKey: best.key, catchPoint: best, infieldHit: true };

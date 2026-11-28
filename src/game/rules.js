@@ -86,9 +86,14 @@ export function applyPitch(s, outcome) {
       if (s.strikes >= 3) strikeout(s, res, outcome.type === 'called_strike');
       break;
     case 'foul':
-      // 2스트라이크 이후 파울은 카운트 유지
+      // 2스트라이크 이후 번트 파울은 삼진, 일반 파울은 카운트 유지
+      if (outcome.bunt && s.strikes >= 2) {
+        s.strikes = 3;
+        strikeout(s, res, false, '스리번트 파울 삼진');
+        break;
+      }
       if (s.strikes < 2) s.strikes++;
-      res.description = `파울 (${s.balls}-${s.strikes})`;
+      res.description = `${outcome.bunt ? '번트 파울' : '파울'} (${s.balls}-${s.strikes})`;
       break;
     case 'hbp':
       walk(s, res, '몸에 맞는 공');
@@ -148,13 +153,13 @@ function walk(s, res, label) {
   endPA(s, res);
 }
 
-function strikeout(s, res, looking) {
+function strikeout(s, res, looking, label) {
   const batter = currentBatter(s);
   const st = statOf(s, batter.id);
   st.ab++;
   st.so++;
   s.outs++;
-  res.description = `${batter.name} ${looking ? '루킹 삼진' : '헛스윙 삼진'}`;
+  res.description = `${batter.name} ${label || (looking ? '루킹 삼진' : '헛스윙 삼진')}`;
   res.batterResult = 'K';
   endPA(s, res);
 }
@@ -168,7 +173,7 @@ function ballInPlay(s, res, r) {
   const scored = [];
 
   const isHit = ['single', 'double', 'triple', 'hr'].includes(r.type);
-  if (r.type !== 'sacfly') st.ab++;
+  st.ab++;
   if (isHit) {
     st.h++;
     s.hits[side]++;
@@ -262,6 +267,7 @@ function ballInPlay(s, res, r) {
         res.description = `${name} 야수선택 (선행주자 아웃)`;
         res.batterResult = 'FC';
       } else {
+        const hadRunners = b.some(Boolean);
         s.outs++;
         if (s.outs < 3) {
           // 진루타: 주자 한 베이스씩 진루, 3루 주자 득점
@@ -270,8 +276,15 @@ function ballInPlay(s, res, r) {
           b[1] = b[0];
           b[0] = null;
         }
-        res.description = `${name} 땅볼 아웃${r.fielder ? ` (${r.fielder})` : ''}`;
-        res.batterResult = 'GO';
+        if (r.bunt && hadRunners && s.outs < 3) {
+          // 희생번트: 타수 제외
+          st.ab--;
+          res.description = `${name} 희생번트`;
+          res.batterResult = 'SAC';
+        } else {
+          res.description = `${name} ${r.bunt ? '번트 아웃' : '땅볼 아웃'}${r.fielder ? ` (${r.fielder})` : ''}`;
+          res.batterResult = 'GO';
+        }
       }
       break;
     }
