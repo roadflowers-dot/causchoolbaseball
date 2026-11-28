@@ -90,16 +90,22 @@ export class HomeScreen {
     this.previewModels = [a, b];
   }
 
+  // 저장 상태 문구는 화면을 다시 그려도 유지되도록 필드에 보관
+  setSaveState(text) {
+    this.saveText = text;
+    const el = this.root.querySelector('.save-state');
+    if (el) el.textContent = text;
+  }
+
   save() {
     clearTimeout(this._st);
-    const el = this.root.querySelector('.save-state');
-    if (el) el.textContent = '저장 중…';
+    this.setSaveState('저장 중…');
     this._st = setTimeout(async () => {
       try {
         await saveProfile(this.user.uid, this.profile);
-        if (el) el.textContent = firebaseEnabled ? '클라우드에 저장됨' : '브라우저에 저장됨';
+        this.setSaveState(firebaseEnabled ? '클라우드에 저장됨' : '브라우저에 저장됨');
       } catch (e) {
-        if (el) el.textContent = '저장 실패: ' + (e.code || e.message);
+        this.setSaveState('저장 실패: ' + (e.code || e.message));
       }
     }, 500);
   }
@@ -130,7 +136,7 @@ export class HomeScreen {
       <div class="home">
         <header class="topbar">
           <div class="brand small"><div class="brand-ball"></div><b>CAU 베이스볼</b></div>
-          <div class="user">${this.user.isGuest ? '방문자' : this.user.email} <span class="save-state"></span>
+          <div class="user">${this.user.isGuest ? '방문자' : this.user.email} <span class="save-state">${this.saveText || ''}</span>
             <button class="ghost" data-a="logout">로그아웃</button></div>
         </header>
         <aside class="panel">
