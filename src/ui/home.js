@@ -137,7 +137,7 @@ export class HomeScreen {
     this.root.innerHTML = `
       <div class="home">
         <header class="topbar">
-          <div class="brand small"><div class="brand-ball"></div><b>CAU 베이스볼</b></div>
+          <div class="brand small"><img class="brand-logo" src="/logo.png" alt="로고" /><b>CAU 베이스볼</b></div>
           <div class="user">${this.user.isGuest ? '방문자' : this.user.email} <span class="save-state">${this.saveText || ''}</span>
             <button class="ghost" data-a="logout">로그아웃</button></div>
         </header>

@@ -5,7 +5,7 @@ export function renderLogin(root) {
     <div class="login-wrap">
       <div class="login-card">
         <div class="brand">
-          <div class="brand-ball"></div>
+          <img class="brand-logo" src="/logo.png" alt="로고" />
           <div>
             <h1>CAU 베이스볼</h1>
             <p>3D 야구 시뮬레이션</p>

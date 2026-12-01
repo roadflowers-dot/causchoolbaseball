@@ -319,6 +319,20 @@ export function createScoreboardCanvas() {
   return c;
 }
 
+// 전광판용 로고 (비동기 로드, 로드되면 다시 그림)
+let logoImg = null;
+const logoWaiters = [];
+export function onLogoReady(fn) {
+  if (logoImg?.complete && logoImg.naturalWidth) return fn();
+  logoWaiters.push(fn);
+  if (!logoImg && typeof Image !== 'undefined') {
+    logoImg = new Image();
+    logoImg.onload = () => logoWaiters.splice(0).forEach((f) => f());
+    logoImg.src = '/logo.png';
+  }
+}
+const logoReady = () => logoImg?.complete && logoImg.naturalWidth > 0;
+
 export function drawScoreboard(canvas, s) {
   const x = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
@@ -335,9 +349,13 @@ export function drawScoreboard(canvas, s) {
     x.font = 'bold 150px "Arial Black", sans-serif';
     x.textAlign = 'center';
     x.textBaseline = 'middle';
-    x.fillText('PLAY BALL!', W / 2, H / 2);
+    if (logoReady()) {
+      x.drawImage(logoImg, 90, 70, 500, 500);
+      x.fillText('PLAY BALL!', W / 2 + 280, H / 2);
+    } else x.fillText('PLAY BALL!', W / 2, H / 2);
     return;
   }
+  if (logoReady()) x.drawImage(logoImg, 40, 20, 120, 120);
   const innings = Math.max(9, s.lineScore.away.length);
   const left = 360, colW = (W - left - 380) / innings;
   x.font = 'bold 64px "Arial", sans-serif';

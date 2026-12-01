@@ -1,7 +1,7 @@
 // 야구장 지오메트리: 그라운드, 마운드, 베이스, 펜스, 관중석, 조명탑, 전광판
 import * as THREE from 'three';
 import { BASES, MOUND_DIST, fenceDistance, FOUL_ANGLE, FENCE_HEIGHT } from '../game/physics.js';
-import { GROUND, createFieldTexture, createDetailTexture, createWallTexture, createScoreboardCanvas, drawScoreboard } from './textures.js';
+import { onLogoReady, GROUND, createFieldTexture, createDetailTexture, createWallTexture, createScoreboardCanvas, drawScoreboard } from './textures.js';
 
 export function buildStadium(renderer, { quality = 'high' } = {}) {
   const root = new THREE.Group();
@@ -200,7 +200,10 @@ export function buildStadium(renderer, { quality = 'high' } = {}) {
 
   // ---------- 전광판 ----------
   const sbCanvas = createScoreboardCanvas();
+  const scoreboardState = { last: null };
   drawScoreboard(sbCanvas, null);
+  // 로고 이미지가 로드되면 전광판 다시 그리기
+  onLogoReady(() => { drawScoreboard(sbCanvas, scoreboardState.last || null); sbTex.needsUpdate = true; });
   const sbTex = new THREE.CanvasTexture(sbCanvas);
   sbTex.colorSpace = THREE.SRGBColorSpace;
   sbTex.anisotropy = 8;
@@ -242,7 +245,11 @@ export function buildStadium(renderer, { quality = 'high' } = {}) {
 
   return {
     root,
-    scoreboard: { canvas: sbCanvas, texture: sbTex, update: (s) => { drawScoreboard(sbCanvas, s); sbTex.needsUpdate = true; } },
+    scoreboard: {
+      canvas: sbCanvas,
+      texture: sbTex,
+      update(s) { scoreboardState.last = s; drawScoreboard(sbCanvas, s); sbTex.needsUpdate = true; },
+    },
     lampMat,
     lightPanels,
   };

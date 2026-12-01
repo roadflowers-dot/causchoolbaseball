@@ -15,6 +15,7 @@ export class Hud {
     this.root = root;
     root.innerHTML = `
       <div class="scorebug">
+        <img class="sb-logo" src="/logo.png" alt="" />
         <div class="sb-teams">
           <div class="sb-row" data-side="away"><span class="sb-chip"></span><span class="sb-abbr"></span><span class="sb-runs">0</span></div>
           <div class="sb-row" data-side="home"><span class="sb-chip"></span><span class="sb-abbr"></span><span class="sb-runs">0</span></div>
@@ -31,7 +32,7 @@ export class Hud {
       </div>
       <div class="hud-pitch"></div>
       <div class="hud-flash"></div>
-      <div class="hud-banner"><div class="t"></div><div class="s"></div></div>
+      <div class="hud-banner"><img class="banner-logo" src="/logo.png" alt="" /><div class="t"></div><div class="s"></div></div>
       <div class="hud-matchup">
         <div class="mu mu-batter"></div>
         <div class="mu mu-pitcher"></div>
@@ -264,7 +265,7 @@ export class Hud {
       ? `스윙 ${stats.swings} · 컨택 ${stats.contacts} · 안타 ${stats.hits} · 홈런 ${stats.hr}<br>평균 타구속도 ${stats.contacts ? Math.round(stats.evSum / stats.contacts) : 0}km/h · 최장 비거리 ${stats.best}m`
       : `투구 ${stats.pitches} · 스트라이크 ${stats.strikes} (${stats.pitches ? Math.round((stats.strikes / stats.pitches) * 100) : 0}%) · 헛스윙 ${stats.whiffs} · 피안타 ${stats.hits}`;
     el.innerHTML = `
-      <div class="pp-head"><b>${mode === 'bat' ? '타격 연습' : '투구 연습'}</b>
+      <div class="pp-head"><img class="pp-logo" src="/logo.png" alt="" /><b>${mode === 'bat' ? '타격 연습' : '투구 연습'}</b>
         <button data-pm="${mode === 'bat' ? 'pitch' : 'bat'}">${mode === 'bat' ? '투구 연습으로' : '타격 연습으로'}</button></div>
       ${mode === 'bat' ? `<div class="pp-row">
         <select data-k="pitchType">${opt('pitchType', 'random', '구종: 랜덤')}${types.map(([k, n]) => opt('pitchType', k, n)).join('')}</select>
@@ -299,6 +300,7 @@ export class Hud {
     const title = s.winner === 'tie' ? '무승부' : userSide ? (userWon ? '승리!' : '패배') : `${s.teams[s.winner].name} 승리`;
     el.innerHTML = `
       <div class="card">
+        <img class="final-logo" src="/logo.png" alt="" />
         <h2 class="${userWon ? 'win' : ''}">${title}</h2>
         <p>${s.teams.away.city} ${s.teams.away.name} ${s.runs.away} : ${s.runs.home} ${s.teams.home.city} ${s.teams.home.name}</p>
         <table class="linescore"><thead><tr><th></th>${head}<th>R</th><th>H</th><th>E</th></tr></thead>
